@@ -34,7 +34,7 @@ MAX_SPAN = 366 * 5
 def require(condition, message="字段或类型无效"):
     """条件不满足时抛出带说明的 ValueError。"""
     if not condition:
-        raise ValueError(message)
+        raise ValueError("EverDate " + message)
 
 
 def string(value):
@@ -269,7 +269,7 @@ def instance(state, key, when):
     for row in occurrences(state, day(when), day(when)):
         if row["key"] == key:
             return row
-    raise ValueError("实例不存在或已改期")
+    raise ValueError("EverDate 实例不存在或已改期")
 
 
 def reminders(state, instant, claim):
