@@ -4,11 +4,19 @@
 
 Meet on January 1, 2026 and count that date as day one. Day 100 falls on April 10. A week before the first anniversary, EverDate can surface a preparation reminder. Mark that anniversary ready to silence the remaining reminders for that occurrence.
 
-EverDate is a single-user Python CLI with an optional [agent guide](SKILL.md). Local queries, preparation and planning work offline. There is no background service, automatic delivery, or hosted deployment.
+| Capability | What you can do |
+| --- | --- |
+| Dates | Track Gregorian and lunar dates, leap months, anniversaries and days 100, 520 and 1000 |
+| Reminders | Claim by local day and silence the remaining reminders once ready |
+| Google | Sync a dedicated calendar, review conflicts and authorize availability separately |
+| Planning | Fit a primary activity and a backup to two schedules and a budget |
+| Privacy | Encrypt the full SQLite image and OAuth credentials, and approve each exchange |
+
+Single-user CLI with an optional [agent guide](SKILL.md). Local queries and planning work offline. No background delivery or hosting is included.
 
 ## Quick start
 
-Run from the repository root with Python 3.11+ and pip. Use a new private directory outside the checkout, accessible only to you. These PowerShell examples use synthetic files. On Unix, use `python3 -m venv`, the interpreter under `bin/python`, and a directory with mode 700.
+Run from the repository root with Python 3.11+, sqlite3 with serialize and deserialize support, and pip. The PowerShell example uses synthetic data and a new private Windows directory. Check its ACL first. On Unix, read [Keys and backups](#keys-and-backups) first and use `python3 -m venv` and `bin/python`.
 
 ```powershell
 $homeED = 'D:\Codex\EverDate-demo'
@@ -58,9 +66,9 @@ After confirmation, run plan with a [planning file](tests/fixtures/plan.json). S
 | claim --confirm | Atomically claim reminders at the real current time, returning lead and delivery_id |
 | prepare KEY DATE ready or pending, with --confirm | Mute or resume remaining reminders for this occurrence |
 
-For access while the PC is off, separately authorize Dots to run this CLI on an always-on private host with persistent local storage. Stop all writers before migration and designate one database owner. Avoid concurrent access through synchronized folders. Example query: `python -m everdate --db /private/everdate/state.sqlite due`. An authorized runner can claim, deduplicate by delivery_id and recheck the current occurrence before delivering. Keep output private.
+For access while the PC is off, separately authorize Dots on a private always-on host with its own key and independent database on a persistent local volume. Avoid copying the Windows default store to the cloud or using shared sync folders. Query with `python -m everdate --db /private/everdate/state.sqlite due`. An authorized runner can claim, deduplicate by delivery_id and check the occurrence again before delivery. Keep results private.
 
-Each occurrence, date and offset is claimed once. A crash after commit can lose delivery. There is no catch-up after midnight. SQLite serializes writers, including during network sync. Lock waits time out after ten seconds. No cloud runner or schedule is included.
+Each occurrence, date and offset is claimed once. A crash after commit can lose delivery. There is no catch-up after midnight. An empty adjacent `.lock` file serializes callers including network sync. Lock waits time out after ten seconds. Leave the lock file in place. No cloud runner or schedule is included.
 
 ## Exchange with GiftMuse
 
@@ -84,7 +92,7 @@ Confirm the recipient, source, fields and title before each transfer. The second
 Optional. **These commands access a real account and can change a calendar.** Obtain separate approval first. Enable the Calendar API in your Google Cloud project, configure consent, create a desktop OAuth client and save its JSON privately. Separate clients for sync and availability help isolate grants. Open the terminal's Google URL on the same computer within three minutes. Keep URLs private and use mode 600 for Unix credentials.
 
 ```powershell
-$auth = "$homeED\sync.json"
+$auth = "$homeED\sync.edauth"
 & $py -m everdate --db $db authorize sync "$homeED\desktop.json" $auth --confirm
 & $py -m everdate --db $db calendar-create $auth Asia/Shanghai --confirm
 & $py -m everdate --db $db list 2027-01-01 2027-12-31
@@ -102,8 +110,29 @@ Incremental sync consumes all pages before advancing syncToken. A 410 triggers a
 
 ## Verification and recovery
 
-Run `& $py -m unittest discover -s tests -v`. On Windows with Python 3.13.7, 16 synthetic tests covered date rules, concurrent claims, CLI subprocesses, exchange, planning and mocked Google contracts. OAuth and Calendar have no live account verification. Cross-project interoperability, hosted use and capacity remain unverified.
+Run `& $py -m unittest discover -s tests -v`. All 21 synthetic tests passed on Windows with Python 3.13.7, including the original 16, concurrent CLI claims, ciphertext checks, wrong keys, corruption, legacy refusal, failed replacement and sync rollback. Windows CurrentUser DPAPI ran locally. Google OAuth and Calendar responses were mocked. Live accounts, cross-project interoperability, POSIX hosts, hosted use and capacity remain unverified.
 
-The database, credentials, exports and backups are **plaintext**. Use restrictive permissions and encrypted storage. Keep secrets and sensitive titles out of shell history, logs, chats and repositories. Stop all callers before backing up the private directory. Restore to a separate location and inspect events and calendar before resuming. Local rollback cannot undo completed Google writes.
+## Keys and backups
+
+SQLite runs in memory. [AES-256-GCM](https://cryptography.io/en/latest/hazmat/primitives/aead/) protects the entire serialized image, including profiles, sources, identifiers, titles, claims and sync tokens. Writes atomically replace the file using adjacent ciphertext. OAuth client credentials and refresh tokens are encrypted separately. Access tokens stay in memory. Legacy plaintext databases, old OAuth JSON, empty files, wrong keys and failed authentication are rejected. Keep originals, choose a new path and reauthorize as needed. There is no automatic migration or overwrite.
+
+| Environment | Key handling |
+| --- | --- |
+| Windows default | [CurrentUser DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) wraps a fresh data key on each write. The wrapped key travels with the ciphertext. Plan to restore under the original account and machine |
+| Windows explicit key | Optional key-create files are also DPAPI protected and tied to the account |
+| Private POSIX host | Set EVERDATE_KEY_FILE to the absolute path of an independent 32-byte random key. Use an owner-only directory (700) and an owner-only file (600 or 400), without links. Keep keys separate from the database and credentials |
+
+After installing dependencies on POSIX, initialize a new independent store as below. Skip key-create for an existing key. For explicit Windows mode, set PowerShell's `$env:EVERDATE_KEY_FILE` to a key-create file in a separate private directory. Pass only the path. Keep the original mode and key for existing stores.
+
+```sh
+umask 077
+mkdir -m 700 "$HOME/everdate-data" "$HOME/everdate-secrets"
+db="$HOME/everdate-data/state.sqlite"
+export EVERDATE_KEY_FILE="$HOME/everdate-secrets/state.key"
+python -m everdate --db "$db" key-create "$EVERDATE_KEY_FILE" --confirm
+python -m everdate --db "$db" events
+```
+
+**Plaintext remains** in input JSON, downloaded desktop client files, approved GiftMuse exports, terminal output and potentially shell history. Restrict access and use encrypted disks. Processes running as you may still access data. Stop all callers before backing up encrypted files. Back up external keys separately and securely. Lost keys cannot be recovered. An authorized POSIX move needs both ciphertext and the original key via separate channels. Restore to a separate location and inspect events and calendar before resuming. Restoring older state may repeat reminders and cannot undo remote writes.
 
 Mechanism references include [Monica](https://github.com/monicahq/monica) and [Anniversaries](https://github.com/pinkywafer/Anniversaries). See [lunar_python](https://pypi.org/project/lunar-python/1.4.8/) and Google's [desktop OAuth](https://developers.google.com/identity/protocols/oauth2/native-app), [scopes](https://developers.google.com/workspace/calendar/api/auth), [recurrence](https://developers.google.com/workspace/calendar/api/guides/recurringevents), [sync](https://developers.google.com/workspace/calendar/api/guides/sync), [versioning](https://developers.google.com/workspace/calendar/api/guides/version-resources) and [free/busy](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query) references.

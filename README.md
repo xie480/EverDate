@@ -4,11 +4,19 @@
 
 把相识那天记作第 1 天，2026 年 1 月 1 日相识，第 100 天就是 4 月 10 日。到下一年元旦前一周，EverDate 可以提醒你准备。标记这次已准备后，后续三个节点就会安静下来。
 
-本地优先的单人 Python CLI，附 [Skill 使用说明](SKILL.md)。日期查询、准备状态和策划可以离线运行。只有主动授权并调用 Google 命令才访问 Google。**没有后台进程、云部署或消息发送服务。**
+| 核心能力 | 使用方式 |
+| --- | --- |
+| 日期 | 公历、农历闰月、周年及第 100、520、1000 天 |
+| 提醒 | 按当地日期分次领取，标记已准备后停止本次催促 |
+| Google | 按授权同步专用日历，冲突由你确认，忙闲另行授权 |
+| 策划 | 根据双方空档、预算和已核实的候选生成首选与备选 |
+| 隐私 | 完整 SQLite 映像和 OAuth 凭据加密，跨工具分享需明确确认 |
+
+单人本地 CLI，附 [Skill 使用说明](SKILL.md)。离线可查询和策划，不自带后台投递或云部署。
 
 ## 用合成数据走一遍
 
-从仓库根目录运行。需要 Python 3.11+ 和 pip，以下 PowerShell 示例适用于 Windows，使用新建的个人私有目录。先确保目录所在位置有仅本人可访问的 ACL。其他平台可用 `python3 -m venv` 和 `bin/python`，私有目录权限 700。不要把真实资料放进代码目录。
+从仓库根目录运行。需要 Python 3.11+、支持 serialize / deserialize 的 sqlite3 和 pip。示例使用 Windows PowerShell、新建的本人专用目录和合成资料。请先核对目录 ACL。Unix 需先看[密钥与备份](#密钥与备份)，使用 `python3 -m venv` 和 `bin/python`。
 
 ```powershell
 $homeED = 'D:\Codex\EverDate-demo'
@@ -58,9 +66,9 @@ $row = (& $py -m everdate --db $db due --at 2026-12-24T16:00:00Z | ConvertFrom-J
 | claim --confirm | 仅实际当前时刻，按事件时区原子领取，返回 lead 和 delivery_id |
 | prepare KEY DATE ready 或 pending，再加 --confirm | 停止或恢复该次剩余节点。已领取节点不会重发 |
 
-若希望电脑关机后仍可用，需另行授权 Dots 在常开的私有执行环境运行相同代码，使用**同一台主机的持久本地卷**和独立私有库。先停写并安全迁移库，指定唯一写入端。不要通过共享网盘并发同步 SQLite。示例调用为 `python -m everdate --db /private/everdate/state.sqlite due`。执行器经许可调用 claim，按 delivery_id 去重，核对当前实例仍有效再投递。输出可能含私人标题，禁止记录到公共日志。
+若希望电脑关机后仍可用，需另行授权 Dots 在常开的私有主机运行相同代码，配备独立密钥和持久本地卷上的独立库。不要复制 Windows 默认库到云端，也不要用网盘并发同步。执行器调用 `python -m everdate --db /private/everdate/state.sqlite due`，获准后再 claim，按 delivery_id 去重，投递前核对实例。输出可能含私人标题，禁止记录到公共日志。
 
-同一实例、日期、提前量只领取一次。领取提交与外部发送分离，进程崩溃可能漏发，跨天不补发。当地新一天只有命中新节点才提醒。SQLite 使用单写事务，网络同步期间其他调用可能等待，锁等待上限 10 秒。未部署 Dots，未配置计划任务。
+同一实例、日期、提前量只领取一次。领取提交与外部发送分离，进程崩溃可能漏发，跨天不补发。当地新一天只有命中新节点才提醒。进程通过同目录的空 `.lock` 文件串行访问，网络同步期间也持锁，等待上限 10 秒。运行中不要删除锁文件。未部署 Dots，未配置计划任务。
 
 ## 关系档案交接
 
@@ -84,7 +92,7 @@ $row = (& $py -m everdate --db $db due --at 2026-12-24T16:00:00Z | ConvertFrom-J
 **可选。以下命令会接触真实账号或修改日历，请在另行授权后执行。** 在自己的 Google Cloud 项目启用 Calendar API，配置同意屏幕和桌面 OAuth 客户端，下载到私有目录。推荐两种用途分别用独立客户端，避免合并授权。浏览器在同机打开终端给出的 Google 链接，三分钟内完成回环授权。请勿转发链接。Unix 授权文件权限 600。
 
 ```powershell
-$auth = "$homeED\sync.json"
+$auth = "$homeED\sync.edauth"
 & $py -m everdate --db $db authorize sync "$homeED\desktop.json" $auth --confirm
 & $py -m everdate --db $db calendar-create $auth Asia/Shanghai --confirm
 & $py -m everdate --db $db list 2027-01-01 2027-12-31
@@ -102,8 +110,29 @@ $auth = "$homeED\sync.json"
 
 ## 验证与边界
 
-在上述环境执行 `& $py -m unittest discover -s tests -v`。本地 Windows、Python 3.13.7 的 16 项合成测试覆盖日期、事务领取、独立进程 CLI、交接、策划及 Google 模拟契约。Google 授权回调和 API 均使用 mock，未在真实账号创建事件。尚未与 GiftMuse 实机互通，未做云端或容量验收。
+在上述环境执行 `& $py -m unittest discover -s tests -v`。Windows、Python 3.13.7 下 21 项合成测试通过，包括原 16 项回归、跨进程并发领取、密文检查、错钥与损坏拒写、旧明文拒绝、替换失败及同步失败回滚。真实调用了 Windows 当前用户 DPAPI。Google 授权和 API 使用 mock。未验证真实账号、GiftMuse 跨项目互通、POSIX 主机、云部署或容量。
 
-SQLite、授权文件、交换文件及备份都是**明文**。请使用本人专用目录和加密磁盘，不把密钥、私有标题或共享文件写入日志、仓库和聊天。命令行参数可能进入历史。备份前停止所有调用，保留完整私有目录。回滚先停用执行器，恢复到独立目录，核对 events、calendar 后再同步。还原本地文件无法撤销 Google 已执行的写入。
+## 密钥与备份
+
+整个 SQLite 数据库只在内存中打开。写入时用 [AES-256-GCM](https://cryptography.io/en/latest/hazmat/primitives/aead/) 加密完整映像，再用同目录密文临时文件原子替换。档案、来源、稳定 ID、标题、领取记录和同步游标都在其中。OAuth 文件单独加密，包含客户端凭据和 refresh token。access token 只在进程内存中使用。**旧明文库、旧授权 JSON、空文件、错钥和认证失败都会拒绝读取**。不自动迁移、清空或覆盖。保留原件，另选新路径建库，旧授权需重新授权。
+
+| 环境 | 如何持有密钥 |
+| --- | --- |
+| Windows 默认 | 无需配置。每次写入的新数据密钥由 [DPAPI CurrentUser](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) 保护后随密文保存。按原机原账户恢复，不能只靠复制文件换机 |
+| Windows 显式密钥 | 可用下方 key-create 命令指定独立密钥文件。文件也受当前用户 DPAPI 保护，仍依赖原账户 |
+| POSIX 私有主机 | 必须指定 EVERDATE_KEY_FILE 绝对路径。使用独立受控目录中的 32 字节随机密钥，目录归运行用户所有且模式 700，文件 600 或 400，禁用链接。密钥与数据、授权文件分开保管 |
+
+POSIX 使用已安装依赖的环境。在新环境中先创建个人专用的两个目录，再运行以下命令。已有密钥时跳过 key-create，仅配置路径。Windows 显式模式用 PowerShell 变量 `$env:EVERDATE_KEY_FILE` 指向单独目录下由 key-create 创建的文件。环境变量只传路径。建库后不得随意切换密钥或模式。
+
+```sh
+umask 077
+mkdir -m 700 "$HOME/everdate-data" "$HOME/everdate-secrets"
+db="$HOME/everdate-data/state.sqlite"
+export EVERDATE_KEY_FILE="$HOME/everdate-secrets/state.key"
+python -m everdate --db "$db" key-create "$EVERDATE_KEY_FILE" --confirm
+python -m everdate --db "$db" events
+```
+
+**仍是明文的内容**包括输入 JSON、下载的桌面客户端文件、经确认的 GiftMuse 导出、终端输出和可能保存的命令历史。请设置访问权限并使用加密磁盘。当前用户权限下的进程仍可能读到资料。停止调用后备份加密库与授权文件，显式密钥另行安全备份。密钥丢失无法恢复。POSIX 换机需另行授权并分开提供原密钥与密文。先在独立路径核对 events 和 calendar，再恢复运行。旧备份可能重复提醒，也无法撤回已完成的远端写入。
 
 借鉴 [Monica](https://github.com/monicahq/monica) 的关系记录与 [Anniversaries](https://github.com/pinkywafer/Anniversaries) 的周期倒计时机制。日期依赖 [lunar_python](https://pypi.org/project/lunar-python/1.4.8/)。Google 契约依据 [桌面授权](https://developers.google.com/identity/protocols/oauth2/native-app)、[权限](https://developers.google.com/workspace/calendar/api/auth)、[重复事件](https://developers.google.com/workspace/calendar/api/guides/recurringevents)、[增量同步](https://developers.google.com/workspace/calendar/api/guides/sync)、[版本控制](https://developers.google.com/workspace/calendar/api/guides/version-resources)与[忙闲查询](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query)。
