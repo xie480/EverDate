@@ -4,7 +4,7 @@ import json
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from private_env import isolate
 
@@ -12,6 +12,7 @@ from everdate.core import (
     database,
     day,
     digest,
+    delivery,
     instance,
     occurrences,
     private,
@@ -88,6 +89,51 @@ class CoreTests(unittest.TestCase):
         with ThreadPoolExecutor(2) as pool:
             self.assertEqual(sum(pool.map(claim, range(2))), 1)
         self.assertEqual(claim(None), 0)
+
+    def test_abandoned_claim(self):
+        """领取进程退出后重开密文库，未送达节点应可用同一标识恢复。"""
+        with database(self.path) as state:
+            (first,) = reminders(state, NOW, True)
+        with database(self.path) as state:
+            self.assertFalse(reminders(state, NOW + timedelta(minutes=1), True))
+            retry = reminders(state, NOW + timedelta(minutes=16), True)
+        self.assertEqual(
+            [item["delivery_id"] for item in retry], [first["delivery_id"]]
+        )
+        self.assertNotEqual(retry[0]["claim_id"], first["claim_id"])
+
+    def test_pending_midnight(self):
+        """跨日恢复已领节点，更新剩余天数，下一节点淘汰旧凭据。"""
+        state = self.state
+        (first,) = reminders(state, NOW, True)
+        token = first["delivery_id"]
+        tomorrow = NOW + timedelta(days=1)
+        self.assertEqual(reminders(state, tomorrow, False)[0]["days_remaining"], 6)
+        with self.assertRaises(ValueError):
+            delivery(state, tomorrow, token, first["claim_id"], "check")
+        (second,) = reminders(state, tomorrow, True)
+        self.assertEqual(second["delivery_id"], token)
+        self.assertEqual(second["lead"], 7)
+        (newer,) = reminders(state, NOW + timedelta(days=4), True)
+        self.assertEqual(newer["lead"], 3)
+        self.assertEqual(list(state["deliveries"]), [newer["delivery_id"]])
+        self.assertFalse(reminders(state, NOW + timedelta(days=8), True))
+        self.assertEqual(state["deliveries"], {})
+
+    def test_old_sent_and_preview(self):
+        """旧版确认记录不重放，未来试查不消费真实有效租约。"""
+        state = self.state
+        (preview,) = reminders(state, NOW, False)
+        state["sent"][preview["delivery_id"]] = NOW.isoformat()
+        self.assertFalse(reminders(state, NOW, True))
+        later = NOW + timedelta(days=4)
+        (row,) = reminders(state, later, True)
+        self.assertFalse(reminders(state, NOW + timedelta(days=10), False))
+        self.assertFalse(reminders(state, later, True))
+        self.assertEqual(
+            reminders(state, later + timedelta(minutes=15), True)[0]["delivery_id"],
+            row["delivery_id"],
+        )
 
     def test_change(self):
         """准备、改期和取消使旧实例失效。"""

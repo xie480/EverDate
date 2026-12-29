@@ -38,6 +38,9 @@ def parser():
     command("list", "start end")
     command("due").add_argument("--at")
     command("claim", confirm=True)
+    command("check", "delivery_id claim_id")
+    command("ack", "delivery_id claim_id", True)
+    command("release", "delivery_id claim_id", True)
     command("prepare", "key date status", True)
     command("plan", "key date file", True)
     command("import", "file source", True).add_argument("--replace")
@@ -79,12 +82,15 @@ def run(s, a):
     if cmd == "cancel":
         e = s["events"][a.id]
         c.require(e["revision"] == int(a.revision), "版本过期")
+        c.drop_claims(s, a.id)
         e["cancelled"] = True
         e["revision"] += 1
         cal.get("review", {}).pop(a.id, None)
         return e
     if cmd == "list":
         return c.occurrences(s, c.day(a.start), c.day(a.end))
+    if cmd in ("check", "ack", "release"):
+        return c.delivery(s, datetime.now(timezone.utc), a.delivery_id, a.claim_id, cmd)
     if cmd in ("due", "claim"):
         now = (
             datetime.fromisoformat(a.at)
@@ -97,6 +103,7 @@ def run(s, a):
         if cmd == "prepare":
             c.require(a.status in ("ready", "pending"))
             if a.status == "ready":
+                c.drop_claims(s, row["id"], a.key)
                 s["prepared"][a.key] = a.date
             else:
                 s["prepared"].pop(a.key, None)

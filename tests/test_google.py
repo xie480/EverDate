@@ -54,6 +54,19 @@ class GoogleTests(TestCase):
         self.assertNotIn("syncToken", api.call_args.kwargs["params"])
         self.assertEqual(api.call_count, 2)
 
+    def test_remote_invalidates_delivery(self):
+        """接受 Google 改期后撤销本次领取，不能误认原日期。"""
+        self.s["deliveries"] = {"sample": dict(id="garden", key=self.key)}
+        new = self.body | dict(
+            etag="v2", start=dict(date="2027-01-05"), end=dict(date="2027-01-06")
+        )
+        g.sync(self.s, Mock(return_value=page("t2", new)))
+        self.assertIn("sample", self.s["deliveries"])
+        g.resolve(
+            self.s, self.key, digest(self.google["conflicts"][self.key]), "remote"
+        )
+        self.assertFalse(self.s["deliveries"])
+
     def test_move(self):
         """远程移动需要核对后才改变本地实例。"""
         new = self.body | dict(

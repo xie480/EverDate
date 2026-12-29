@@ -1,9 +1,10 @@
 """本地日期规则、私有状态与跨工具协议。"""
 
 import json
+import secrets
 import sqlite3
 from contextlib import contextmanager, closing
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from hashlib import sha256
 
@@ -26,6 +27,7 @@ SHARED = {
     "occasion_type",
     "preparation_status",
 }
+CLAIM_TTL = timedelta(minutes=15)
 LEADS = [30, 7, 3, 1, 0]
 MILESTONES = [100, 520, 1000]
 FIRST, LAST = 1901, 2099
@@ -209,6 +211,8 @@ def save(state, raw, revision=None):
         if not old or old["cancelled"] or any(e[k] != old[k] for k in fields)
         else old["generation"]
     )
+    if old and (old["generation"] != e["generation"] or old["leads"] != e["leads"]):
+        drop_claims(state, e["id"])
     state["events"][e["id"]] = e
     return e
 
@@ -270,10 +274,17 @@ def instance(state, key, when):
     raise ValueError("EverDate 实例不存在或已改期")
 
 
-def reminders(state, instant, claim):
-    """按各事件当地日期查询或原子领取到期提醒。"""
+def drop_claims(state, event_id, key=None):
+    """撤销事件或指定实例的投递资格，保留已确认历史。"""
+    pending = state.get("deliveries", {})
+    for token, lease in list(pending.items()):
+        if lease["id"] == event_id and (key is None or lease["key"] == key):
+            del pending[token]
+
+
+def candidates(state, instant):
+    """按当地日期返回有效节点，跨日仅保留已领取但未确认的最近节点。"""
     require(instant.tzinfo is not None, "时间必须带偏移量")
-    result = []
     zones = {e["timezone"] for e in state["events"].values() if not e["cancelled"]}
     for zone in sorted(zones):
         today = instant.astimezone(ZoneInfo(zone)).date()
@@ -283,13 +294,73 @@ def reminders(state, instant, claim):
         ):
             if row["timezone"] != zone or row["prepared"]:
                 continue
-            lead = (day(row["date"]) - today).days
+            remaining = (day(row["date"]) - today).days
+            offsets = state["events"][row["id"]]["leads"]
+            # 新节点一旦到达就淘汰旧尝试，避免宿主恢复时连续补发多条。
+            lead = min((n for n in offsets if n >= remaining), default=None)
+            if lead is None:
+                continue
             token = digest([row["key"], row["date"], lead])
-            if (
-                lead in state["events"][row["id"]]["leads"]
-                and token not in state["sent"]
-            ):
-                result.append(row | dict(lead=lead, delivery_id=token))
-                if claim:
-                    state["sent"][token] = instant.isoformat()
+            lease = state.get("deliveries", {}).get(token)
+            if token in state["sent"] or (lead != remaining and not lease):
+                continue
+            yield (
+                row | dict(lead=lead, days_remaining=remaining, delivery_id=token),
+                lease,
+            )
+
+
+def reminders(state, instant, claim):
+    """预览或领取可投递节点，租期使用 UTC，预览不修改真实状态。"""
+    result = []
+    pending = {}
+    for row, lease in candidates(state, instant):
+        token = row["delivery_id"]
+        if (
+            lease
+            and lease["claim_id"]
+            and instant < datetime.fromisoformat(lease["expires_at"])
+        ):
+            pending[token] = lease
+            continue
+        if claim:
+            attempt = dict(
+                claim_id=secrets.token_hex(16),
+                expires_at=(instant.astimezone(timezone.utc) + CLAIM_TTL).isoformat(),
+            )
+            pending[token] = dict(id=row["id"], key=row["key"], **attempt)
+            row.update(attempt)
+        result.append(row)
+    if claim:
+        state["deliveries"] = pending
     return result
+
+
+def delivery(state, instant, token, claim_id, action):
+    """核验、确认或释放指定尝试，拒绝已被取代、撤销或过期的凭据。"""
+    require(action in ("check", "ack", "release"))
+    # 旧库的 sent 值为时间字符串，仍视为已送达，不凭空重放。
+    receipt = state["sent"].get(token)
+    if (
+        action == "ack"
+        and isinstance(receipt, dict)
+        and receipt["claim_id"] == claim_id
+    ):
+        return "acknowledged"
+    for row, lease in candidates(state, instant):
+        if row["delivery_id"] != token:
+            continue
+        require(
+            lease and lease["claim_id"] and lease["claim_id"] == claim_id,
+            "领取凭据已失效",
+        )
+        require(instant < datetime.fromisoformat(lease["expires_at"]), "领取已过期")
+        if action == "check":
+            return row | dict(expires_at=lease["expires_at"])
+        if action == "release":
+            lease["claim_id"] = None
+            return "released"
+        state["sent"][token] = dict(claim_id=claim_id, confirmed_at=instant.isoformat())
+        del state["deliveries"][token]
+        return "acknowledged"
+    raise ValueError("EverDate 提醒已失效或已确认")

@@ -4,7 +4,7 @@ import json
 import os
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from shutil import copyfile
 import subprocess
@@ -133,6 +133,76 @@ class CliTests(TestCase):
                 self.assertNotIn(json.dumps(marker)[1:-1].encode(), raw)
         self.assertEqual(list(self.base.glob(".everdate-*")), [])
         self.assertFalse(Path(str(self.db) + "-journal").exists())
+
+    def test_delivery_cycle(self):
+        """独立进程领取、退出、失败释放、过期接管、拒绝旧确认并幂等确认。"""
+        path = self.base / "today.json"
+        event = dict(
+            id="today",
+            title="demo",
+            type="met",
+            timezone="UTC",
+            date=str(datetime.now(timezone.utc).date()),
+            leads=[0],
+        )
+        path.write_text(json.dumps(event), encoding="utf8")
+        self.cli("save", path)
+        (first,) = self.cli("claim", "--confirm")
+        token = first["delivery_id"]
+        self.assertEqual(self.cli("check", token, first["claim_id"])["id"], "today")
+        self.cli("release", token, first["claim_id"], "--confirm")
+        (second,) = self.cli("claim", "--confirm")
+        self.assertEqual(second["delivery_id"], token)
+        self.assertNotEqual(first["claim_id"], second["claim_id"])
+        self.cli("ack", token, first["claim_id"], "--confirm", ok=False)
+        # 仅在隔离库推进租约到期条件，真实 CLI 仍使用系统时钟。
+        with core.database(self.db) as state:
+            state["deliveries"][token]["expires_at"] = "2020-01-01T00:00:00+00:00"
+        with ThreadPoolExecutor(2) as pool:
+            jobs = [pool.submit(self.cli, "claim", "--confirm") for _ in range(2)]
+            (third,) = [row for job in jobs for row in job.result()]
+        self.assertEqual(third["delivery_id"], token)
+        self.cli("release", token, second["claim_id"], "--confirm", ok=False)
+        self.cli("check", token, second["claim_id"], ok=False)
+        for _ in range(2):
+            self.assertEqual(
+                self.cli("ack", token, third["claim_id"], "--confirm"), "acknowledged"
+            )
+        self.assertFalse(self.cli("claim", "--confirm"))
+        self.assertFalse(self.cli("due"))
+
+    def test_delivery_invalidation(self):
+        """准备、改期和取消后旧宿主不得发送或确认。"""
+        path = self.base / "today.json"
+        event = dict(
+            id="today",
+            title="demo",
+            type="met",
+            timezone="UTC",
+            date=str(datetime.now(timezone.utc).date()),
+            leads=[0],
+        )
+        path.write_text(json.dumps(event), encoding="utf8")
+        self.cli("save", path)
+        (first,) = self.cli("claim", "--confirm")
+        self.cli("prepare", first["key"], first["date"], "ready", "--confirm")
+        self.cli("check", first["delivery_id"], first["claim_id"], ok=False)
+        self.assertFalse(self.cli("claim", "--confirm"))
+        self.cli("prepare", first["key"], first["date"], "pending", "--confirm")
+        (second,) = self.cli("claim", "--confirm")
+        self.cli("ack", first["delivery_id"], first["claim_id"], "--confirm", ok=False)
+        tomorrow = datetime.now(timezone.utc).date() + timedelta(days=1)
+        path.write_text(
+            json.dumps(event | dict(date=str(tomorrow), leads=[1])), encoding="utf8"
+        )
+        self.cli("save", path, "--revision", "1")
+        self.cli("check", second["delivery_id"], second["claim_id"], ok=False)
+        (third,) = self.cli("claim", "--confirm")
+        self.assertNotEqual(second["delivery_id"], third["delivery_id"])
+        self.cli("cancel", "today", "2", "--confirm")
+        self.cli("ack", third["delivery_id"], third["claim_id"], "--confirm", ok=False)
+        with core.database(self.db) as state:
+            self.assertEqual(state["deliveries"], {})
 
     def test_wrong_key_and_damage(self):
         """新建两把真实独立密钥，错钥、截断、篡改和模式更换均不得写回。"""

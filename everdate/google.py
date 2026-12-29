@@ -7,7 +7,7 @@ from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 
-from .core import day, digest, occurrences, require, string
+from .core import day, digest, drop_claims, occurrences, require, string
 from . import vault
 
 API = "https://www.googleapis.com/calendar/v3"
@@ -324,6 +324,8 @@ def resolve(state, key, version, choice):
             override.update(title=string(seen["title"]), date=str(when))
             if seen["private"] and not seen["alerts"]:
                 link["body"] = payload(override)
+        if not seen or seen["date"] != local["date"]:
+            drop_claims(state, local["id"], key)
         state["overrides"][key] = override
     else:
         require(choice == "local")
