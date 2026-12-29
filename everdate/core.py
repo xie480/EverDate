@@ -4,13 +4,14 @@ import json
 import sqlite3
 from contextlib import contextmanager, closing
 from datetime import date, timedelta
-from pathlib import Path
 from zoneinfo import ZoneInfo
 from hashlib import sha256
 
 from lunar_python import Lunar, LunarYear
 
-ROOT = Path(__file__).resolve().parents[1]
+from . import vault
+from .vault import private
+
 PROFILE = "relationship_profile_v1"
 OCCASION = "relationship_occasion_v1"
 PERSON = {"id", "display_name", "relationship", "interests", "preferences", "taboos"}
@@ -55,15 +56,6 @@ def day(value):
     return parsed
 
 
-def private(path):
-    """解析包外绝对路径，拒绝指向项目的链接。"""
-    p = Path(path)
-    require(p.is_absolute() and not p.is_symlink(), "需要包外绝对路径")
-    p = p.resolve()
-    require(not p.is_relative_to(ROOT), "私有文件不得在项目内")
-    return p
-
-
 def unique(pairs):
     """将 JSON 键值对转为对象，拒绝歧义重复键。"""
     obj = dict(pairs)
@@ -84,16 +76,19 @@ def read(path):
 def database(path):
     """在单写事务中提供私有状态，调用异常时回滚。"""
     p = private(path)
-    with closing(sqlite3.connect(p, timeout=10)) as db, db:
-        db.execute("BEGIN IMMEDIATE")
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY, body TEXT NOT NULL)"
-        )
-        row = db.execute("SELECT body FROM state WHERE id=1").fetchone()
-        state = (
-            json.loads(row[0])
-            if row
-            else dict(
+    key = vault.external_key(p)
+    with vault.exclusive(p), closing(sqlite3.connect(":memory:")) as db:
+        db.execute("PRAGMA temp_store=MEMORY")
+        before = None
+        if p.exists():
+            db.deserialize(vault.unseal(p.read_bytes(), vault.DATABASE, key))
+            row = db.execute("SELECT body FROM state WHERE id=1").fetchone()
+            require(row, "数据库缺失状态记录")
+            before = row[0]
+            state = json.loads(before)
+        else:
+            db.execute("CREATE TABLE state(id INTEGER PRIMARY KEY, body TEXT NOT NULL)")
+            state = dict(
                 events={},
                 profiles={},
                 occasions={},
@@ -102,9 +97,12 @@ def database(path):
                 overrides={},
                 google={},
             )
-        )
         yield state
-        db.execute("INSERT OR REPLACE INTO state VALUES(1,?)", (json.dumps(state),))
+        body = json.dumps(state, ensure_ascii=False)
+        if body != before:
+            with db:
+                db.execute("INSERT OR REPLACE INTO state VALUES(1,?)", (body,))
+            vault.replace(p, vault.seal(db.serialize(), vault.DATABASE, key))
 
 
 def validate(doc):

@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfoNotFoundError
 from . import core as c, google as g
 from .plan import plan
 from .oauth import authorize
+from .vault import create_key
 
 
 def parser():
@@ -31,6 +32,7 @@ def parser():
 
     command("save", "file").add_argument("--revision", type=int)
     command("events")
+    command("key-create", "output", True)
     command("authorize", "purpose client output", True)
     command("cancel", "id revision", True)
     command("list", "start end")
@@ -169,7 +171,14 @@ def main():
     sys.stdout.reconfigure(encoding="utf8")
     args = parser().parse_args()
     try:
-        if args.cmd == "authorize":
+        if args.cmd == "key-create":
+            c.require(
+                c.private(args.db).parent != c.private(args.output).parent,
+                "密钥必须存放在独立目录",
+            )
+            create_key(args.output)
+            result = "created"
+        elif args.cmd == "authorize":
             scope = {"sync": g.SYNC, "busy": g.BUSY}[args.purpose]
             result = authorize(args.client, args.output, scope)
         else:

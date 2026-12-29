@@ -6,6 +6,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
+from private_env import isolate
 
 from everdate.core import (
     database,
@@ -33,6 +34,7 @@ class CoreTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / "test.db"
+        isolate(self, self.path.parent)
         with database(self.path) as state:
             save(state, EVENT)
             self.state = state

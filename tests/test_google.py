@@ -135,8 +135,7 @@ class GoogleTests(TestCase):
         self.assertEqual(api.call_count, 2)
 
     @patch("everdate.google.request")
-    @patch("everdate.google.read")
-    @patch("everdate.google.os.name", "nt")
+    @patch("everdate.google.read_auth")
     def test_transport(self, read, request):
         """在 HTTP 边界验证 OAuth、条件请求和独立忙闲权限。"""
         read.return_value = dict(

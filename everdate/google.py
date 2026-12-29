@@ -7,7 +7,8 @@ from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 
-from .core import day, digest, occurrences, read, require, string
+from .core import day, digest, occurrences, require, string
+from . import vault
 
 API = "https://www.googleapis.com/calendar/v3"
 TOKEN = "https://oauth2.googleapis.com/token"
@@ -30,16 +31,21 @@ def request(req):
         return {} if response.status == 204 else json.load(response)
 
 
+def read_auth(path):
+    """只解密授权用途的密文，拒绝旧 JSON 与被替换的数据库。"""
+    target = vault.private(path)
+    if os.name != "nt":
+        require(not target.stat().st_mode & 0o077, "授权文件需要 chmod 600")
+    key = vault.external_key(target)
+    return json.loads(vault.unseal(target.read_bytes(), vault.OAUTH, key))
+
+
 class Google:
     """只访问固定 Google 端点，令牌只驻留进程内。"""
 
     def __init__(self, path, scope):
         """从受保护的授权文件换取单一作用域的短期令牌。"""
-        from .core import private
-
-        if os.name != "nt":
-            require(not private(path).stat().st_mode & 0o077, "授权文件需要 chmod 600")
-        data = read(path)
+        data = read_auth(path)
         require(data["scope"] == scope, "授权用途不符")
         form = {
             k: string(data[k]) for k in ("client_id", "client_secret", "refresh_token")

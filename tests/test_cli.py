@@ -13,6 +13,7 @@ from io import StringIO
 
 from everdate import oauth, google
 from everdate.plan import plan
+from private_env import isolate
 
 
 class CliTests(TestCase):
@@ -23,6 +24,7 @@ class CliTests(TestCase):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name)
+        isolate(self, self.base)
         for f in (Path(__file__).parent / "fixtures").glob("*.json"):
             copyfile(f, self.base / f.name)
 
@@ -110,7 +112,11 @@ class CliTests(TestCase):
         params = parse_qs(urlsplit(stream.getvalue().strip()).query)
         self.assertEqual(params["code_challenge_method"], ["S256"])
         self.assertEqual(params["scope"], [google.SYNC])
-        self.assertNotIn("access_token", json.loads(dest.read_text(encoding="utf8")))
+        self.assertNotIn(b"synthetic", dest.read_bytes())
+        self.assertNotIn(b"temporary", dest.read_bytes())
+        record = google.read_auth(dest)
+        self.assertNotIn("access_token", record)
+        self.assertEqual(record["refresh_token"], "synthetic")
         self.assertIn(
             "code_verifier", parse_qs(request.call_args.args[0].data.decode())
         )

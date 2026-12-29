@@ -4,6 +4,7 @@ import base64
 import hashlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
+import os
 import secrets
 import sys
 from urllib.parse import parse_qs, urlsplit, urlencode
@@ -11,6 +12,7 @@ from urllib.request import Request
 
 from .core import private, read, require, string
 from .google import TOKEN, request
+from . import vault
 
 AUTHORIZE = "https://accounts.google.com/o/oauth2/v2/auth"
 
@@ -47,6 +49,7 @@ def authorize(client, output, scope):
     """以 PKCE 换取单一权限的刷新令牌，独占创建包外私密文件。"""
     target = private(output)
     require(not target.exists() and target.parent.is_dir(), "输出路径不可用")
+    key = vault.external_key(target)
     app = read(client)["installed"]
     credentials = {k: string(app[k]) for k in ("client_id", "client_secret")}
     verifier = secrets.token_urlsafe(64)
@@ -85,6 +88,8 @@ def authorize(client, output, scope):
     record = credentials | dict(
         scope=scope, refresh_token=string(token["refresh_token"])
     )
-    with target.open("x", encoding="utf8") as out:
-        json.dump(record, out)
+    encrypted = vault.seal(json.dumps(record).encode(), vault.OAUTH, key)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(target, flags, 0o600), "wb") as out:
+        out.write(encrypted)
     return "authorized"
