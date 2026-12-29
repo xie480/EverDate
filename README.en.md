@@ -62,13 +62,20 @@ After confirmation, run plan with a [planning file](tests/fixtures/plan.json). S
 | Command | Contract |
 | --- | --- |
 | list START END | Occurrence key, date, timezone, importance and prepared state |
-| due [--at OFFSET_TIMESTAMP] | Preview unclaimed reminders without consuming them |
-| claim --confirm | Atomically claim reminders at the real current time, returning lead and delivery_id |
+| due [--at OFFSET_TIMESTAMP] | Preview available and retryable nodes without changing claims |
+| claim --confirm | Claim at the real current time and receive a stable delivery_id, an attempt-specific claim_id and UTC expires_at |
+| check DELIVERY_ID CLAIM_ID | Verify immediately before sending and read current details. Stop on failure |
+| ack DELIVERY_ID CLAIM_ID --confirm | Confirm successful delivery. Repeating a successful acknowledgement is safe |
+| release DELIVERY_ID CLAIM_ID --confirm | Release for immediate retry only after a definite failure to send |
 | prepare KEY DATE ready or pending, with --confirm | Mute or resume remaining reminders for this occurrence |
 
 For access while the PC is off, separately authorize Dots on a private always-on host with its own key and independent database on a persistent local volume. Avoid copying the Windows default store to the cloud or using shared sync folders. Query with `python -m everdate --db /private/everdate/state.sqlite due`. An authorized runner can claim, deduplicate by delivery_id and check the occurrence again before delivery. Keep results private.
 
-Each occurrence, date and offset is claimed once. A crash after commit can lose delivery. There is no catch-up after midnight. An empty adjacent `.lock` file serializes callers including network sync. Lock waits time out after ten seconds. Leave the lock file in place. No cloud runner or schedule is included.
+**Update runners to acknowledge delivery before using the new claim command.** Legacy sent entries remain final because their outcomes are unknown. A claim lasts 15 minutes. If the runner exits, the next claim after expiry can recover the same delivery_id with a fresh claim_id. Old attempts cannot affect newer ones. Marking ready, cancelling or rescheduling invalidates the corresponding attempt. Pending claims can cross local midnight until the next offset arrives or the event day ends. Unclaimed past offsets are skipped. Use days_remaining for message text and lead for the original offset.
+
+Pass delivery_id to the external service as its idempotency key. If the outcome is uncertain, check its receipt before releasing or resending. If delivery succeeded but the acknowledgement was lost, retry ack with the valid claim. After reclaiming a verified delivery, acknowledge the new attempt without sending again. Changes can still occur between check and send. Without downstream deduplication or receipts, duplicates remain possible. Recovery depends on a runner returning in time.
+
+An empty adjacent `.lock` file serializes callers including network sync. Lock waits time out after ten seconds. Leave the lock file in place. No cloud runner or schedule is included.
 
 ## Exchange with GiftMuse
 
@@ -110,7 +117,7 @@ Incremental sync consumes all pages before advancing syncToken. A 410 triggers a
 
 ## Verification and recovery
 
-Run `& $py -m unittest discover -s tests -v`. All 21 synthetic tests passed on Windows with Python 3.13.7, including the original 16, concurrent CLI claims, ciphertext checks, wrong keys, corruption, legacy refusal, failed replacement and sync rollback. Windows CurrentUser DPAPI ran locally. Google OAuth and Calendar responses were mocked. Both actual CLIs were independently exercised against new synthetic databases: profile and occasion round-trips with GiftMuse preserved the exact JSON data, and both databases were encrypted on disk. Live Google accounts, POSIX hosts, hosted use and capacity remain unverified.
+Run `& $py -m unittest discover -s tests -v`. All 27 synthetic tests passed on Windows with Python 3.13.7, including the previous 21, expiry and midnight recovery, stale claims, acknowledgements, cancellation and rescheduling, concurrent CLI claims, ciphertext checks, wrong keys, corruption, legacy refusal, failed replacement and sync rollback. Windows CurrentUser DPAPI ran locally. Google OAuth and Calendar responses were mocked. Both actual CLIs were independently exercised against new synthetic databases: profile and occasion round-trips with GiftMuse preserved the exact JSON data, and both databases were encrypted on disk. Live Google accounts, POSIX hosts, hosted use and capacity remain unverified.
 
 ## Keys and backups
 

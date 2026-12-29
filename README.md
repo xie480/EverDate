@@ -62,13 +62,20 @@ $row = (& $py -m everdate --db $db due --at 2026-12-24T16:00:00Z | ConvertFrom-J
 | 子命令 | 约定 |
 | --- | --- |
 | list START END | 返回实例 key、date、timezone、importance、prepared 等 |
-| due [--at 带偏移时间] | 预览未领取提醒，可模拟时间，不领取 |
-| claim --confirm | 仅实际当前时刻，按事件时区原子领取，返回 lead 和 delivery_id |
+| due [--at 带偏移时间] | 预览当前可领或可重试的节点，不占用或清理真实领取记录 |
+| claim --confirm | 按实际时间原子领取，返回稳定 delivery_id、当次 claim_id 与 UTC expires_at |
+| check DELIVERY_ID CLAIM_ID | 发送前重新核对有效性并读取最新标题和剩余天数。失败则停止 |
+| ack DELIVERY_ID CLAIM_ID --confirm | 外部已确认送达后提交。相同成功凭据可重复确认 |
+| release DELIVERY_ID CLAIM_ID --confirm | 确定没有发出时释放，允许下一轮立即重领 |
 | prepare KEY DATE ready 或 pending，再加 --confirm | 停止或恢复该次剩余节点。已领取节点不会重发 |
 
 若希望电脑关机后仍可用，需另行授权 Dots 在常开的私有主机运行相同代码，配备独立密钥和持久本地卷上的独立库。不要复制 Windows 默认库到云端，也不要用网盘并发同步。执行器调用 `python -m everdate --db /private/everdate/state.sqlite due`，获准后再 claim，按 delivery_id 去重，投递前核对实例。输出可能含私人标题，禁止记录到公共日志。
 
-同一实例、日期、提前量只领取一次。领取提交与外部发送分离，进程崩溃可能漏发，跨天不补发。当地新一天只有命中新节点才提醒。进程通过同目录的空 `.lock` 文件串行访问，网络同步期间也持锁，等待上限 10 秒。运行中不要删除锁文件。未部署 Dots，未配置计划任务。
+**升级宿主时先接入 ack，再启用新版 claim。** 旧版 sent 记录保留，无法判断历史投递结果，不自动重放。新版领取有效期 15 分钟。宿主退出或失败后，下一次调用 claim 可在到期后重新领取，delivery_id 不变，claim_id 更新。旧凭据不能接管新尝试。每次只对当前有效节点操作，准备完成、取消或改期会撤销旧资格。领取未确认可跨当地午夜恢复，直到下一个节点到达或纪念日结束。未领取的往日节点不补发。lead 表示原提前量，文案应使用 days_remaining。
+
+宿主应把 delivery_id 作为外部幂等键。发送结果不明时先查外部回执，避免盲目 release 或重发。若已送达但确认丢失，用仍有效的凭据重试 ack。重新领取后若外部已送达，只确认新凭据。check 与外部发送之间仍可能发生变更。没有外部幂等或可查询回执时，无法保证只发一次。没有宿主在有效期内再次调用，也可能漏发。
+
+同目录空 `.lock` 文件负责进程间互斥，网络同步期间也持锁，等待上限 10 秒。运行中不要删除锁文件。未部署 Dots，未配置计划任务。
 
 ## 关系档案交接
 
@@ -110,7 +117,7 @@ $auth = "$homeED\sync.edauth"
 
 ## 验证与边界
 
-在上述环境执行 `& $py -m unittest discover -s tests -v`。Windows、Python 3.13.7 下 21 项合成测试通过，包括原 16 项回归、跨进程并发领取、密文检查、错钥与损坏拒写、旧明文拒绝、替换失败及同步失败回滚。真实调用了 Windows 当前用户 DPAPI。Google 授权和 API 使用 mock。已用两个实际 CLI 在全新合成库中验证 GiftMuse 双向档案和纪念日导入导出，原始数据完全相等，两库磁盘均为密文。尚未验证真实 Google 账号、POSIX 主机、云部署或容量。
+在上述环境执行 `& $py -m unittest discover -s tests -v`。Windows、Python 3.13.7 下 27 项合成测试通过，包括原 21 项回归、领取超时与跨日恢复、旧凭据拒绝、送达确认和取消改期、跨进程并发领取、密文检查、错钥与损坏拒写、旧明文拒绝、替换失败及同步失败回滚。真实调用了 Windows 当前用户 DPAPI。Google 授权和 API 使用 mock。已用两个实际 CLI 在全新合成库中验证 GiftMuse 双向档案和纪念日导入导出，原始数据完全相等，两库磁盘均为密文。尚未验证真实 Google 账号、POSIX 主机、云部署或容量。
 
 ## 密钥与备份
 
