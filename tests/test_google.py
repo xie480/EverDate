@@ -113,6 +113,27 @@ class GoogleTests(TestCase):
             )
         self.assertEqual(self.google["token"], "t2")
 
+    def test_interrupted_cancel(self):
+        """写入中断后撤回授权，远端残留先进入冲突，再按用户确认删除。"""
+        self.google["mapping"].clear()
+        g.publish(self.s, "garden", "2026-12-01", "2027-02-01")
+        self.google["ranges"].clear()
+        api = Mock(return_value=page("t2", self.body | dict(etag="v2")))
+        self.assertEqual(g.sync(self.s, api)["conflicts"], 1)
+        self.assertEqual(api.call_count, 1)
+        g.resolve(self.s, self.key, digest(self.google["conflicts"][self.key]), "local")
+        api = Mock(side_effect=[page("t3"), {}])
+        self.assertEqual(g.sync(self.s, api)["deleted"], 1)
+        self.assertEqual(api.call_args.kwargs["etag"], "v2")
+
+    def test_failed_page(self):
+        """第二页失败不得推进游标或推送本地写入。"""
+        api = Mock(side_effect=[dict(nextPageToken="p"), error(503)])
+        with self.assertRaises(HTTPError):
+            g.sync(self.s, api)
+        self.assertEqual(self.google["token"], "t1")
+        self.assertEqual(api.call_count, 2)
+
     @patch("everdate.google.request")
     @patch("everdate.google.read")
     @patch("everdate.google.os.name", "nt")

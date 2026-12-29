@@ -119,7 +119,17 @@ def publish(state, event_id, start, end):
     require(not old or (start <= old[0] and end >= old[1]), "缩小范围前请先撤回并同步")
     rows = [r for r in occurrences(state, a, b) if r["id"] == event_id]
     g["ranges"][event_id] = [start, end]
+    # 发布授权先于网络请求持久化，便于在写入中断后识别已撤回的实例。
+    reserve(g, rows)
     return rows
+
+
+def reserve(g, rows):
+    """按已授权实例预留远端 ID，保留尚未完成写入的映射。"""
+    for row in rows:
+        key = row["key"]
+        if key not in g["mapping"]:
+            g.setdefault("pending", {})[key] = digest([key, g["serial"].get(key, 0)])
 
 
 def pull(api, path, token):
@@ -195,6 +205,16 @@ def sync(state, api):
     wanted = desired(state)
     mapping = g["mapping"]
     conflicts = g["conflicts"]
+    pending = g.setdefault("pending", {})
+    # 上次提交中断后即使用户立即取消，也能发现远端残留，必须核对后才删除。
+    for key, rid in list(pending.items()):
+        if key in wanted or key in mapping:
+            continue
+        seen = remote(changes.get(rid))
+        if seen:
+            mapping[key] = dict(rid=rid, etag=seen["etag"], body=None)
+            conflicts[key] = dict(remote=seen, local=None)
+        del pending[key]
     counts = dict(inserted=0, updated=0, deleted=0)
     for key in sorted(mapping.keys() | wanted.keys()):
         local = wanted.get(key)
@@ -254,6 +274,7 @@ def sync(state, api):
                     "远端 ID 冲突，需人工核对",
                 )
         mapping[key] = dict(rid=rid, etag=string(saved["etag"]), body=payload(local))
+        pending.pop(key, None)
     g["token"] = token
     return counts | dict(full=full, conflicts=len(conflicts))
 
@@ -300,5 +321,7 @@ def resolve(state, key, version, choice):
         state["overrides"][key] = override
     else:
         require(choice == "local")
+        if local and not seen:
+            reserve(g, [local])
     g["conflicts"].pop(key, None)
     return choice
