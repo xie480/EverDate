@@ -110,7 +110,7 @@ Incremental sync consumes all pages before advancing syncToken. A 410 triggers a
 
 ## Verification and recovery
 
-Run `& $py -m unittest discover -s tests -v`. All 21 synthetic tests passed on Windows with Python 3.13.7, including the original 16, concurrent CLI claims, ciphertext checks, wrong keys, corruption, legacy refusal, failed replacement and sync rollback. Windows CurrentUser DPAPI ran locally. Google OAuth and Calendar responses were mocked. Live accounts, cross-project interoperability, POSIX hosts, hosted use and capacity remain unverified.
+Run `& $py -m unittest discover -s tests -v`. All 21 synthetic tests passed on Windows with Python 3.13.7, including the original 16, concurrent CLI claims, ciphertext checks, wrong keys, corruption, legacy refusal, failed replacement and sync rollback. Windows CurrentUser DPAPI ran locally. Google OAuth and Calendar responses were mocked. Both actual CLIs were independently exercised against new synthetic databases: profile and occasion round-trips with GiftMuse preserved the exact JSON data, and both databases were encrypted on disk. Live Google accounts, POSIX hosts, hosted use and capacity remain unverified.
 
 ## Keys and backups
 

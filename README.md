@@ -110,7 +110,7 @@ $auth = "$homeED\sync.edauth"
 
 ## 验证与边界
 
-在上述环境执行 `& $py -m unittest discover -s tests -v`。Windows、Python 3.13.7 下 21 项合成测试通过，包括原 16 项回归、跨进程并发领取、密文检查、错钥与损坏拒写、旧明文拒绝、替换失败及同步失败回滚。真实调用了 Windows 当前用户 DPAPI。Google 授权和 API 使用 mock。未验证真实账号、GiftMuse 跨项目互通、POSIX 主机、云部署或容量。
+在上述环境执行 `& $py -m unittest discover -s tests -v`。Windows、Python 3.13.7 下 21 项合成测试通过，包括原 16 项回归、跨进程并发领取、密文检查、错钥与损坏拒写、旧明文拒绝、替换失败及同步失败回滚。真实调用了 Windows 当前用户 DPAPI。Google 授权和 API 使用 mock。已用两个实际 CLI 在全新合成库中验证 GiftMuse 双向档案和纪念日导入导出，原始数据完全相等，两库磁盘均为密文。尚未验证真实 Google 账号、POSIX 主机、云部署或容量。
 
 ## 密钥与备份
 
