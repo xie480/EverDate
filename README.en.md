@@ -1,6 +1,6 @@
 # EverDate · A private anniversary planner
 
-[简体中文](README.md) · **English**　｜　[Quick start](#quick-start) · [Reminders](#reminders-and-dots) · [Exchange](#exchange-with-giftmuse) · [Calendar](#google-calendar) · [Verification](#verification-and-recovery)
+[简体中文](README.md) · **English**　｜　[Quick start](#quick-start) · [Reminders](#reminders-and-dots) · [Exchange](#exchange-with-giftmuse) · [Calendar](#google-calendar) · [Verification](#verification-and-recovery) · [MIT](LICENSE)
 
 Meet on January 1, 2026 and count that date as day one. Day 100 falls on April 10. A week before the first anniversary, EverDate can surface a preparation reminder. Mark that anniversary ready to silence the remaining reminders for that occurrence.
 
@@ -143,3 +143,7 @@ python -m everdate --db "$db" events
 **Plaintext remains** in input JSON, downloaded desktop client files, approved GiftMuse exports, terminal output and potentially shell history. Restrict access and use encrypted disks. Processes running as you may still access data. Stop all callers before backing up encrypted files. Back up external keys separately and securely. Lost keys cannot be recovered. An authorized POSIX move needs both ciphertext and the original key via separate channels. Restore to a separate location and inspect events and calendar before resuming. Restoring older state may repeat reminders and cannot undo remote writes.
 
 Mechanism references include [Monica](https://github.com/monicahq/monica) and [Anniversaries](https://github.com/pinkywafer/Anniversaries). See [lunar_python](https://pypi.org/project/lunar-python/1.4.8/) and Google's [desktop OAuth](https://developers.google.com/identity/protocols/oauth2/native-app), [scopes](https://developers.google.com/workspace/calendar/api/auth), [recurrence](https://developers.google.com/workspace/calendar/api/guides/recurringevents), [sync](https://developers.google.com/workspace/calendar/api/guides/sync), [versioning](https://developers.google.com/workspace/calendar/api/guides/version-resources) and [free/busy](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query) references.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE). Third-party dependencies and the mechanism references above retain their own licenses.

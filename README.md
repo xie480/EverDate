@@ -1,6 +1,6 @@
 # EverDate · 纪念日管家
 
-**简体中文** · [English](README.en.md)　｜　[开始](#用合成数据走一遍) · [提醒](#提醒与-dots) · [交接](#关系档案交接) · [Google](#google-calendar) · [验证](#验证与边界)
+**简体中文** · [English](README.en.md)　｜　[开始](#用合成数据走一遍) · [提醒](#提醒与-dots) · [交接](#关系档案交接) · [Google](#google-calendar) · [验证](#验证与边界) · [MIT](LICENSE)
 
 把相识那天记作第 1 天，2026 年 1 月 1 日相识，第 100 天就是 4 月 10 日。到下一年元旦前一周，EverDate 可以提醒你准备。标记这次已准备后，后续三个节点就会安静下来。
 
@@ -143,3 +143,7 @@ python -m everdate --db "$db" events
 **仍是明文的内容**包括输入 JSON、下载的桌面客户端文件、经确认的 GiftMuse 导出、终端输出和可能保存的命令历史。请设置访问权限并使用加密磁盘。当前用户权限下的进程仍可能读到资料。停止调用后备份加密库与授权文件，显式密钥另行安全备份。密钥丢失无法恢复。POSIX 换机需另行授权并分开提供原密钥与密文。先在独立路径核对 events 和 calendar，再恢复运行。旧备份可能重复提醒，也无法撤回已完成的远端写入。
 
 借鉴 [Monica](https://github.com/monicahq/monica) 的关系记录与 [Anniversaries](https://github.com/pinkywafer/Anniversaries) 的周期倒计时机制。日期依赖 [lunar_python](https://pypi.org/project/lunar-python/1.4.8/)。Google 契约依据 [桌面授权](https://developers.google.com/identity/protocols/oauth2/native-app)、[权限](https://developers.google.com/workspace/calendar/api/auth)、[重复事件](https://developers.google.com/workspace/calendar/api/guides/recurringevents)、[增量同步](https://developers.google.com/workspace/calendar/api/guides/sync)、[版本控制](https://developers.google.com/workspace/calendar/api/guides/version-resources)与[忙闲查询](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query)。
+
+## 开源许可
+
+本项目采用 [MIT License](LICENSE)。第三方依赖及上述机制参考保留其各自的许可证。
