@@ -1,6 +1,8 @@
-# EverDate · A private anniversary planner
+<h1 align="center">EverDate · A private anniversary planner</h1>
 
-[简体中文](README.md) · **English**　｜　[Quick start](#quick-start) · [Reminders](#reminders-and-dots) · [Exchange](#exchange-with-giftmuse) · [Calendar](#google-calendar) · [Verification](#verification-and-recovery) · [MIT](LICENSE)
+<p align="center"><a href="README.md">简体中文</a> · <strong>English</strong></p>
+
+<p align="center"><a href="#quick-start">Quick start</a> · <a href="#reminders-and-dots">Reminders</a> · <a href="#exchange-with-giftmuse">Exchange</a> · <a href="#google-calendar">Calendar</a> · <a href="#verification-and-recovery">Verification</a> · <a href="LICENSE">MIT</a></p>
 
 Meet on January 1, 2026 and count that date as day one. Day 100 falls on April 10. A week before the first anniversary, EverDate can surface a preparation reminder. Mark that anniversary ready to silence the remaining reminders for that occurrence.
 

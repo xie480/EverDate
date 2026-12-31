@@ -1,6 +1,8 @@
-# EverDate · 纪念日管家
+<h1 align="center">EverDate · 纪念日管家</h1>
 
-**简体中文** · [English](README.en.md)　｜　[开始](#用合成数据走一遍) · [提醒](#提醒与-dots) · [交接](#关系档案交接) · [Google](#google-calendar) · [验证](#验证与边界) · [MIT](LICENSE)
+<p align="center"><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
+
+<p align="center"><a href="#用合成数据走一遍">开始</a> · <a href="#提醒与-dots">提醒</a> · <a href="#关系档案交接">交接</a> · <a href="#google-calendar">Google</a> · <a href="#验证与边界">验证</a> · <a href="LICENSE">MIT</a></p>
 
 把相识那天记作第 1 天，2026 年 1 月 1 日相识，第 100 天就是 4 月 10 日。到下一年元旦前一周，EverDate 可以提醒你准备。标记这次已准备后，后续三个节点就会安静下来。
 
